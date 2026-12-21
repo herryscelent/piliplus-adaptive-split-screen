@@ -55,6 +55,7 @@ import 'package:PiliPlus/pages/video/widgets/video_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_builder.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_constraints.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_v.dart';
+import 'package:PiliPlus/pages/video/widgets/video_split_handle.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
@@ -152,6 +153,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   final videoReplyPanelKey = GlobalKey(debugLabel: 'videoReplyPanelKey');
   final videoRelatedKey = GlobalKey(debugLabel: 'videoRelatedKey');
   final videoIntroKey = GlobalKey(debugLabel: 'videoIntroKey');
+  final _splitPreviewRatio = ValueNotifier<double?>(null);
+  final _splitMetrics = VideoSplitMetricsHolder();
 
   @override
   void initState() {
@@ -335,6 +338,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   @override
   void dispose() {
     _clearOverlay();
+    _splitPreviewRatio.dispose();
 
     plPlayerController
       ?..removeStatusLister(playerListener)
@@ -1198,6 +1202,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final isPipMode = Platform.isAndroid && AndroidHelper.isPipMode;
 
     if (isPortrait) {
+      _splitPreviewRatio.value = null;
       return Obx(() => _layoutV(isPipMode));
     }
 
@@ -1207,9 +1212,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     final showIntro =
         videoDetailController.isUgc && videoDetailController.showRelatedVideo;
+    final enableSplit = videoDetailController.enableVideoSplitRatio;
 
-    return Obx(
-      () => VideoLayout(
+    return Obx(() {
+      final fullScreen = isFullScreen || isPipMode;
+      if (fullScreen && _splitPreviewRatio.value != null) {
+        _splitPreviewRatio.value = null;
+      }
+      return VideoLayout(
         layoutType: layoutType,
         appBar: removeAppBar(isFullScreen) ? null : appBar,
         player: videoPlayer(),
@@ -1244,13 +1254,41 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
             ),
           ),
         ),
+        handle: enableSplit
+            ? Obx(
+                () => VideoSplitHandle(
+                  controlsVisible: videoDetailController
+                      .plPlayerController
+                      .showControls
+                      .value,
+                  metricsHolder: _splitMetrics,
+                  previewRatio: _splitPreviewRatio,
+                  onCommitRatio: videoDetailController.updateVideoSplitRatio,
+                  onResetRatio: () {
+                    videoDetailController.resetVideoSplitRatio();
+                    SmartDialog.showToast('已恢复默认分栏比例');
+                  },
+                ),
+              )
+            : null,
+        overlay: enableSplit
+            ? VideoSplitPreviewOverlay(
+                previewRatio: _splitPreviewRatio,
+                metricsHolder: _splitMetrics,
+                colorScheme: colorScheme,
+              )
+            : null,
+        splitRatio: enableSplit
+            ? videoDetailController.videoSplitRatio.value
+            : null,
+        metricsHolder: enableSplit ? _splitMetrics : null,
         padding: padding,
         isPortrait: isPortrait,
-        isFullScreen: isFullScreen || isPipMode,
+        isFullScreen: fullScreen,
         isVertical: videoDetailController.isVertical.value,
         intro: videoIntro(needRelated: false, needCtr: false),
-      ),
-    );
+      );
+    });
   }
 
   @override

@@ -188,6 +188,13 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.horizontalMemberPage,
     defaultVal: GlobalData().horizontalScreen,
   ),
+  const SwitchModel(
+    title: '允许拖动调整横屏分栏比例',
+    subtitle: '横屏左右分栏时，拖动视频右下角外侧手柄调整宽度比例，双击手柄恢复默认',
+    leading: Icon(CustomIcons.splitscreen_rotate_90),
+    setKey: SettingBoxKey.enableVideoSplitRatio,
+    defaultVal: false,
+  ),
   SwitchModel(
     title: '横屏在侧栏打开图片预览',
     leading: const Icon(Icons.photo_outlined),

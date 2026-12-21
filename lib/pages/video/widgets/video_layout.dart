@@ -17,6 +17,8 @@
 
 // ignore_for_file: library_private_types_in_public_api
 
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/slotted_helper.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_constraints.dart';
@@ -25,7 +27,123 @@ import 'package:flutter/rendering.dart'
     show BoxHitTestResult, RenderObjectVisitor;
 import 'package:flutter/widgets.dart';
 
-enum _VideoType { appBar, player, body, intro }
+const double kMinVideoSplitRatio = 0.40;
+const double kMaxVideoSplitRatio = 0.75;
+const double kVideoSplitHandleSize = 36.0;
+const double kVideoSplitHandleLeftInset = 12.0;
+
+class VideoSplitLayoutResult {
+  const VideoSplitLayoutResult({
+    required this.playerWidth,
+    required this.playerHeight,
+    required this.rightWidth,
+    required this.appBarHeight,
+    required this.minRatio,
+    required this.maxRatio,
+  });
+
+  final double playerWidth;
+  final double playerHeight;
+  final double rightWidth;
+  final double appBarHeight;
+  final double minRatio;
+  final double maxRatio;
+}
+
+class VideoSplitMetricsHolder {
+  double maxWidth = 0.0;
+  double maxHeight = 0.0;
+  EdgeInsets padding = EdgeInsets.zero;
+  double appBarHeight = 0.0;
+  double playerWidth = 0.0;
+  double playerHeight = 0.0;
+  double minRatio = kMinVideoSplitRatio;
+  double maxRatio = kMaxVideoSplitRatio;
+
+  void update({
+    required double maxWidth,
+    required double maxHeight,
+    required EdgeInsets padding,
+    required VideoSplitLayoutResult result,
+  }) {
+    this.maxWidth = maxWidth;
+    this.maxHeight = maxHeight;
+    this.padding = padding;
+    appBarHeight = result.appBarHeight;
+    playerWidth = result.playerWidth;
+    playerHeight = result.playerHeight;
+    minRatio = result.minRatio;
+    maxRatio = result.maxRatio;
+  }
+}
+
+VideoSplitLayoutResult computeVideoSplitLayout({
+  required double maxWidth,
+  required double maxHeight,
+  required EdgeInsets padding,
+  required double appBarHeight,
+  required bool isFullScreen,
+  double? splitRatio,
+}) {
+  if (isFullScreen) {
+    return VideoSplitLayoutResult(
+      playerWidth: maxWidth,
+      playerHeight: maxHeight,
+      rightWidth: 0.0,
+      appBarHeight: appBarHeight,
+      minRatio: kMinVideoSplitRatio,
+      maxRatio: kMaxVideoSplitRatio,
+    );
+  }
+
+  final maxAvailableHeight = math.max(0.0, maxHeight - appBarHeight);
+  final maxWidthForHeight =
+      maxAvailableHeight * Style.aspectRatio16x9 + padding.left;
+  final double maxRatio = maxWidth > 0
+      ? clampDouble(
+          maxWidthForHeight / maxWidth,
+          kMinVideoSplitRatio,
+          kMaxVideoSplitRatio,
+        )
+      : kMaxVideoSplitRatio;
+
+  double playerWidth;
+  double rightWidth;
+  if (splitRatio == null) {
+    playerWidth = maxWidth > 0
+        ? clampDouble(maxHeight / maxWidth * 1.08, 0.5, 0.7) * maxWidth
+        : 0.0;
+    rightWidth = maxWidth - playerWidth;
+    if (maxWidth >= 720) {
+      rightWidth = clampDouble(rightWidth, 360, 425);
+      playerWidth = maxWidth - rightWidth;
+    }
+  } else {
+    final effectiveRatio = clampDouble(
+      splitRatio,
+      kMinVideoSplitRatio,
+      maxRatio,
+    );
+    playerWidth = maxWidth * effectiveRatio;
+    rightWidth = math.max(0.0, maxWidth - playerWidth);
+  }
+
+  final playerHeight = math.min(
+    maxAvailableHeight,
+    math.max(0.0, playerWidth - padding.left) / Style.aspectRatio16x9,
+  );
+
+  return VideoSplitLayoutResult(
+    playerWidth: playerWidth,
+    playerHeight: playerHeight,
+    rightWidth: rightWidth,
+    appBarHeight: appBarHeight,
+    minRatio: kMinVideoSplitRatio,
+    maxRatio: maxRatio,
+  );
+}
+
+enum _VideoType { appBar, player, body, intro, handle, overlay }
 
 class VideoLayout
     extends SlottedMultiChildRenderObjectWidget<_VideoType, RenderBox> {
@@ -37,6 +155,10 @@ class VideoLayout
     required this.player,
     required this.body,
     required this.intro,
+    this.handle,
+    this.overlay,
+    this.splitRatio,
+    this.metricsHolder,
 
     required this.padding,
     required this.isVertical,
@@ -50,6 +172,10 @@ class VideoLayout
   final Widget player;
   final Widget body;
   final Widget? intro;
+  final Widget? handle;
+  final Widget? overlay;
+  final double? splitRatio;
+  final VideoSplitMetricsHolder? metricsHolder;
 
   final EdgeInsets padding;
   final bool isVertical;
@@ -65,6 +191,8 @@ class VideoLayout
     .player => player,
     .body => body,
     .intro => intro,
+    .handle => handle,
+    .overlay => overlay,
   };
 
   @override
@@ -75,6 +203,8 @@ class VideoLayout
       isVertical: isVertical,
       isPortrait: isPortrait,
       isFullScreen: isFullScreen,
+      splitRatio: splitRatio,
+      metricsHolder: metricsHolder,
     );
   }
 
@@ -88,7 +218,9 @@ class VideoLayout
       ..padding = padding
       ..isVertical = isVertical
       ..isPortrait = isPortrait
-      ..isFullScreen = isFullScreen;
+      ..isFullScreen = isFullScreen
+      ..splitRatio = splitRatio
+      ..metricsHolder = metricsHolder;
   }
 }
 
@@ -98,6 +230,8 @@ class _RenderVideoLayout extends RenderBox
   RenderBox get player => childForSlot(.player)!;
   RenderBox get body => childForSlot(.body)!;
   RenderBox? get intro => childForSlot(.intro);
+  RenderBox? get handle => childForSlot(.handle);
+  RenderBox? get overlay => childForSlot(.overlay);
 
   _RenderVideoLayout({
     required this._layoutType,
@@ -105,6 +239,8 @@ class _RenderVideoLayout extends RenderBox
     required this._isVertical,
     required this._isPortrait,
     required this._isFullScreen,
+    this._splitRatio,
+    this._metricsHolder,
   });
 
   VideoLayoutType _layoutType;
@@ -146,6 +282,20 @@ class _RenderVideoLayout extends RenderBox
     markNeedsLayout();
   }
 
+  double? _splitRatio;
+  set splitRatio(double? value) {
+    if (_splitRatio == value) return;
+    _splitRatio = value;
+    markNeedsLayout();
+  }
+
+  VideoSplitMetricsHolder? _metricsHolder;
+  set metricsHolder(VideoSplitMetricsHolder? value) {
+    if (identical(_metricsHolder, value)) return;
+    _metricsHolder = value;
+    markNeedsLayout();
+  }
+
   @override
   void performLayout() {
     final constraints = this.constraints;
@@ -173,25 +323,28 @@ class _RenderVideoLayout extends RenderBox
       setOffset(appBar, .zero);
     }
 
-    double playerWidth, playerHeight, rightWidth;
-    if (isFullScreen) {
-      playerWidth = maxWidth;
-      playerHeight = maxHeight;
-      rightWidth = 0.0;
-    } else {
-      playerWidth =
-          clampDouble(maxHeight / maxWidth * 1.08, 0.5, 0.7) * maxWidth;
-      rightWidth = maxWidth - playerWidth;
-      if (maxWidth >= 720) {
-        rightWidth = clampDouble(rightWidth, 360, 425);
-        playerWidth = maxWidth - rightWidth;
-      }
-      playerHeight = (playerWidth - padding.left) / Style.aspectRatio16x9;
-    }
+    final layout = computeVideoSplitLayout(
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      padding: padding,
+      appBarHeight: appBarSize.height,
+      isFullScreen: isFullScreen,
+      splitRatio: _splitRatio,
+    );
+    _metricsHolder?.update(
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      padding: padding,
+      result: layout,
+    );
+
+    final playerWidth = layout.playerWidth;
+    final playerHeight = layout.playerHeight;
+    final rightWidth = layout.rightWidth;
 
     final player = this.player;
     final playerSize = Size(
-      isFullScreen ? playerWidth : playerWidth - padding.left,
+      isFullScreen ? playerWidth : math.max(0.0, playerWidth - padding.left),
       playerHeight,
     );
     player.layout(BoxConstraints.tight(playerSize));
@@ -204,18 +357,48 @@ class _RenderVideoLayout extends RenderBox
       final intro = this.intro;
       if (intro != null) {
         final dy = appBarSize.height + playerHeight;
-        final introSize = Size(playerWidth - padding.left, maxHeight - dy);
+        final introSize = Size(
+          math.max(0.0, playerWidth - padding.left),
+          math.max(0.0, maxHeight - dy),
+        );
         intro.layout(BoxConstraints.tight(introSize));
         setOffset(intro, Offset(padding.left, dy));
       }
 
       final body = this.body;
       final bodySize = Size(
-        rightWidth - padding.right,
-        maxHeight - appBarSize.height,
+        math.max(0.0, rightWidth - padding.right),
+        math.max(0.0, maxHeight - appBarSize.height),
       );
       body.layout(BoxConstraints.tight(bodySize));
       setOffset(body, Offset(playerWidth, appBarSize.height));
+
+      final handle = this.handle;
+      if (handle != null) {
+        handle.layout(
+          const BoxConstraints.tightFor(
+            width: kVideoSplitHandleSize,
+            height: kVideoSplitHandleSize,
+          ),
+        );
+        final handleX = clampDouble(
+          playerWidth - kVideoSplitHandleLeftInset,
+          0.0,
+          math.max(0.0, maxWidth - kVideoSplitHandleSize),
+        );
+        final handleY = clampDouble(
+          appBarSize.height + playerHeight,
+          0.0,
+          math.max(0.0, maxHeight - kVideoSplitHandleSize),
+        );
+        setOffset(handle, Offset(handleX, handleY));
+      }
+
+      final overlay = this.overlay;
+      if (overlay != null) {
+        overlay.layout(BoxConstraints.tight(size));
+        setOffset(overlay, .zero);
+      }
     }
   }
 
@@ -232,6 +415,8 @@ class _RenderVideoLayout extends RenderBox
     if (!_isFullScreen) {
       doPaint(body);
       doPaint(intro);
+      doPaint(handle);
+      doPaint(overlay);
     }
   }
 
@@ -239,11 +424,18 @@ class _RenderVideoLayout extends RenderBox
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     if (_isFullScreen) {
       return onHitTest(player, result, position: position);
-    } else {
-      for (final child in children) {
-        final isHit = onHitTest(child, result, position: position);
-        if (isHit) return true;
+    }
+    final handle = this.handle;
+    if (handle != null && onHitTest(handle, result, position: position)) {
+      return true;
+    }
+    final overlay = this.overlay;
+    for (final child in children) {
+      if (identical(child, handle) || identical(child, overlay)) {
+        continue;
       }
+      final isHit = onHitTest(child, result, position: position);
+      if (isHit) return true;
     }
     return false;
   }
