@@ -190,7 +190,7 @@ List<SettingsModel> get playSettings => [
   ),
   const SwitchModel(
     title: '允许拖动调整横屏分栏比例',
-    subtitle: '横屏左右分栏时，拖动视频右下角外侧手柄调整宽度比例，双击手柄恢复默认',
+    subtitle: '横屏左右分栏时，拖动评论区左侧中央手柄调整宽度比例，双击手柄恢复默认',
     leading: Icon(CustomIcons.splitscreen_rotate_90),
     setKey: SettingBoxKey.enableVideoSplitRatio,
     defaultVal: false,
