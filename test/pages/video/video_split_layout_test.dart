@@ -17,9 +17,9 @@ void _setTestViewport(WidgetTester tester, Size size) {
 
 Widget _buildSplitTestHarness({
   required Size size,
-  required ValueNotifier<double?> previewRatio,
+  required ValueNotifier<double?> splitRatio,
+  required ValueNotifier<bool> isDraggingNotifier,
   required VideoSplitMetricsHolder metricsHolder,
-  double? splitRatio,
   bool controlsVisible = false,
   bool isFullScreen = false,
   EdgeInsets padding = EdgeInsets.zero,
@@ -47,16 +47,18 @@ Widget _buildSplitTestHarness({
                 key: handleKey,
                 controlsVisible: controlsVisible,
                 metricsHolder: metricsHolder,
-                previewRatio: previewRatio,
+                splitRatio: splitRatio,
+                isDraggingNotifier: isDraggingNotifier,
                 onCommitRatio: onCommitRatio,
                 onResetRatio: onResetRatio,
               ),
               overlay: VideoSplitPreviewOverlay(
-                previewRatio: previewRatio,
+                isDragging: isDraggingNotifier,
+                splitRatio: splitRatio,
                 metricsHolder: metricsHolder,
                 colorScheme: colorScheme,
               ),
-              splitRatio: splitRatio,
+              splitRatioListenable: splitRatio,
               metricsHolder: metricsHolder,
               padding: padding,
               isVertical: false,
@@ -167,89 +169,124 @@ void main() {
       }
     });
 
-    test('clamps custom split ratio to [0.40, 0.75] and keeps 16:9 ratio', () {
-      final low = computeVideoSplitLayout(
-        maxWidth: 1200,
-        maxHeight: 800,
+    test(
+      'clamps custom split ratio to [0.30, 0.85] with min pane widths',
+      () {
+        final low = computeVideoSplitLayout(
+          maxWidth: 1280,
+          maxHeight: 800,
+          padding: EdgeInsets.zero,
+          appBarHeight: 0,
+          isFullScreen: false,
+          splitRatio: 0.10,
+        );
+        expect(low.playerWidth, closeTo(1280 * kMinVideoSplitRatio, 1e-6));
+        expect(
+          low.rightWidth,
+          closeTo(1280 * (1 - kMinVideoSplitRatio), 1e-6),
+        );
+        expect(
+          low.playerWidth / low.playerHeight,
+          closeTo(Style.aspectRatio16x9, 1e-6),
+        );
+
+        // On 1280x800, max width is bounded by 1280 - 200 = 1080 (< 1280 * 0.85 = 1088).
+        final high = computeVideoSplitLayout(
+          maxWidth: 1280,
+          maxHeight: 800,
+          padding: EdgeInsets.zero,
+          appBarHeight: 0,
+          isFullScreen: false,
+          splitRatio: 0.95,
+        );
+        expect(high.playerWidth, closeTo(1080, 1e-6));
+        expect(high.rightWidth, closeTo(kMinVideoSplitRightWidth, 1e-6));
+        expect(
+          high.playerWidth / high.playerHeight,
+          closeTo(Style.aspectRatio16x9, 1e-6),
+        );
+
+        // On wider 1600x1000, kMaxVideoSplitRatio (0.85 -> 1360dp) applies.
+        final wideHigh = computeVideoSplitLayout(
+          maxWidth: 1600,
+          maxHeight: 1000,
+          padding: EdgeInsets.zero,
+          appBarHeight: 0,
+          isFullScreen: false,
+          splitRatio: 0.95,
+        );
+        expect(
+          wideHigh.playerWidth,
+          closeTo(1600 * kMaxVideoSplitRatio, 1e-6),
+        );
+        expect(
+          wideHigh.rightWidth,
+          closeTo(1600 * (1 - kMaxVideoSplitRatio), 1e-6),
+        );
+      },
+    );
+
+    test('clamps minRatio and maxRatio safely on small/short viewports', () {
+      final narrow = computeVideoSplitLayout(
+        maxWidth: 640,
+        maxHeight: 480,
         padding: EdgeInsets.zero,
         appBarHeight: 0,
         isFullScreen: false,
-        splitRatio: 0.20,
+        splitRatio: 0.10,
       );
-      expect(low.playerWidth, closeTo(1200 * kMinVideoSplitRatio, 1e-6));
-      expect(low.rightWidth, closeTo(1200 * (1 - kMinVideoSplitRatio), 1e-6));
-      expect(
-        low.playerWidth / low.playerHeight,
-        closeTo(Style.aspectRatio16x9, 1e-6),
-      );
+      expect(narrow.playerWidth, closeTo(kMinVideoSplitLeftWidth, 1e-6));
 
-      final high = computeVideoSplitLayout(
-        maxWidth: 1200,
-        maxHeight: 800,
-        padding: EdgeInsets.zero,
-        appBarHeight: 0,
-        isFullScreen: false,
-        splitRatio: 0.90,
-      );
-      expect(high.playerWidth, closeTo(1200 * kMaxVideoSplitRatio, 1e-6));
-      expect(high.rightWidth, closeTo(1200 * (1 - kMaxVideoSplitRatio), 1e-6));
-      expect(
-        high.playerWidth / high.playerHeight,
-        closeTo(Style.aspectRatio16x9, 1e-6),
-      );
-    });
-
-    test('clamps maxRatio safely on short viewports', () {
-      final result = computeVideoSplitLayout(
+      final short = computeVideoSplitLayout(
         maxWidth: 1200,
         maxHeight: 400,
         padding: EdgeInsets.zero,
         appBarHeight: 20,
         isFullScreen: false,
-        splitRatio: 0.75,
+        splitRatio: 0.85,
       );
       const maxAvailableHeight = 380.0;
-      expect(result.playerHeight, lessThanOrEqualTo(maxAvailableHeight + 1e-6));
+      expect(short.playerHeight, lessThanOrEqualTo(maxAvailableHeight + 1e-6));
       expect(
-        result.playerWidth,
+        short.playerWidth,
         lessThanOrEqualTo(maxAvailableHeight * Style.aspectRatio16x9 + 1e-6),
       );
-      expect(result.maxRatio, lessThan(kMaxVideoSplitRatio));
-      expect(maxAvailableHeight - result.playerHeight, greaterThanOrEqualTo(0));
+      expect(short.maxRatio, lessThan(kMaxVideoSplitRatio));
+      expect(maxAvailableHeight - short.playerHeight, greaterThanOrEqualTo(0));
     });
   });
 
-  group('VideoLayout + VideoSplitHandle (Scheme B)', () {
-    testWidgets('places handle outside player and commits only on release', (
+  group('VideoLayout + VideoSplitHandle (Live real-time tracking)', () {
+    testWidgets('updates layout in real time during drag and commits once', (
       tester,
     ) async {
       _setTestViewport(tester, const Size(1000, 800));
       const playerKey = ValueKey('player');
       const bodyKey = ValueKey('body');
       const handleKey = ValueKey('handle');
-      final previewRatio = ValueNotifier<double?>(null);
+      final splitRatio = ValueNotifier<double?>(0.60);
+      final isDragging = ValueNotifier<bool>(false);
       final metrics = VideoSplitMetricsHolder();
-      addTearDown(previewRatio.dispose);
+      addTearDown(splitRatio.dispose);
+      addTearDown(isDragging.dispose);
 
+      var commitCount = 0;
       double? committedRatio;
-      double? activeRatio = 0.60;
 
       await tester.pumpWidget(
-        StatefulBuilder(
-          builder: (context, setState) => _buildSplitTestHarness(
-            size: const Size(1000, 800),
-            previewRatio: previewRatio,
-            metricsHolder: metrics,
-            splitRatio: activeRatio,
-            playerKey: playerKey,
-            bodyKey: bodyKey,
-            handleKey: handleKey,
-            onCommitRatio: (ratio) {
-              committedRatio = ratio;
-              setState(() => activeRatio = ratio);
-            },
-            onResetRatio: () => setState(() => activeRatio = null),
-          ),
+        _buildSplitTestHarness(
+          size: const Size(1000, 800),
+          splitRatio: splitRatio,
+          isDraggingNotifier: isDragging,
+          metricsHolder: metrics,
+          playerKey: playerKey,
+          bodyKey: bodyKey,
+          handleKey: handleKey,
+          onCommitRatio: (ratio) {
+            commitCount++;
+            committedRatio = ratio;
+          },
+          onResetRatio: () => splitRatio.value = null,
         ),
       );
 
@@ -257,68 +294,100 @@ void main() {
       final handleRect = tester.getRect(find.byKey(handleKey));
       expect(handleRect.width, kVideoSplitHandleSize);
       expect(handleRect.height, kVideoSplitHandleSize);
-      expect(handleRect.top, greaterThanOrEqualTo(initialPlayerRect.bottom));
+      expect(handleRect.center.dx, closeTo(initialPlayerRect.right, 1e-6));
+      expect(handleRect.center.dy, closeTo(initialPlayerRect.center.dy, 1e-6));
 
-      // Drag left by 100dp -> 0.60 -> 0.50.
+      // Drag left by 100dp -> 0.60 -> 0.50 immediately while dragging.
       final gesture = await tester.startGesture(handleRect.center);
       await gesture.moveBy(const Offset(-100, 0));
       await tester.pump();
 
-      // Scheme B: previewRatio updates while player does NOT resize mid-drag.
-      expect(previewRatio.value, closeTo(0.50, 0.01));
-      expect(committedRatio, isNull);
-      expect(
-        tester.getRect(find.byKey(playerKey)).width,
-        closeTo(initialPlayerRect.width, 1e-6),
-      );
+      expect(isDragging.value, isTrue);
+      expect(splitRatio.value, closeTo(0.50, 0.01));
+      expect(commitCount, 0);
+      expect(tester.getRect(find.byKey(playerKey)).width, closeTo(500, 1.0));
+      expect(tester.getRect(find.byKey(bodyKey)).width, closeTo(500, 1.0));
 
-      // Release commits once and updates player & body preserving 16:9.
+      // Release persists once and clears dragging flag.
       await gesture.up();
       await tester.pumpAndSettle();
 
-      expect(previewRatio.value, isNull);
+      expect(isDragging.value, isFalse);
+      expect(commitCount, 1);
       expect(committedRatio, closeTo(0.50, 0.01));
       final updatedPlayerRect = tester.getRect(find.byKey(playerKey));
-      final updatedBodyRect = tester.getRect(find.byKey(bodyKey));
-      expect(updatedPlayerRect.width, closeTo(500, 1.0));
-      expect(updatedBodyRect.width, closeTo(500, 1.0));
       expect(
         updatedPlayerRect.width / updatedPlayerRect.height,
         closeTo(Style.aspectRatio16x9, 1e-3),
       );
     });
 
+    testWidgets('small 12dp drag already responds with 4dp touch slop', (
+      tester,
+    ) async {
+      _setTestViewport(tester, const Size(1000, 800));
+      const playerKey = ValueKey('player');
+      const handleKey = ValueKey('handle');
+      final splitRatio = ValueNotifier<double?>(0.60);
+      final isDragging = ValueNotifier<bool>(false);
+      final metrics = VideoSplitMetricsHolder();
+      addTearDown(splitRatio.dispose);
+      addTearDown(isDragging.dispose);
+
+      await tester.pumpWidget(
+        _buildSplitTestHarness(
+          size: const Size(1000, 800),
+          splitRatio: splitRatio,
+          isDraggingNotifier: isDragging,
+          metricsHolder: metrics,
+          playerKey: playerKey,
+          handleKey: handleKey,
+          onCommitRatio: (_) {},
+          onResetRatio: () {},
+        ),
+      );
+
+      final handleRect = tester.getRect(find.byKey(handleKey));
+      final gesture = await tester.startGesture(handleRect.center);
+      await gesture.moveBy(const Offset(12, 0));
+      await tester.pump();
+
+      expect(isDragging.value, isTrue);
+      expect(tester.getRect(find.byKey(playerKey)).width, closeTo(612, 1.0));
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(isDragging.value, isFalse);
+    });
+
     testWidgets('double-tap on handle resets ratio to default', (tester) async {
       _setTestViewport(tester, const Size(1000, 800));
       const playerKey = ValueKey('player');
       const handleKey = ValueKey('handle');
-      final previewRatio = ValueNotifier<double?>(null);
+      final splitRatio = ValueNotifier<double?>(0.45);
+      final isDragging = ValueNotifier<bool>(false);
       final metrics = VideoSplitMetricsHolder();
-      addTearDown(previewRatio.dispose);
+      addTearDown(splitRatio.dispose);
+      addTearDown(isDragging.dispose);
 
       var resetCount = 0;
-      double? activeRatio = 0.45;
 
       await tester.pumpWidget(
-        StatefulBuilder(
-          builder: (context, setState) => _buildSplitTestHarness(
-            size: const Size(1000, 800),
-            previewRatio: previewRatio,
-            metricsHolder: metrics,
-            splitRatio: activeRatio,
-            playerKey: playerKey,
-            handleKey: handleKey,
-            onCommitRatio: (ratio) => setState(() => activeRatio = ratio),
-            onResetRatio: () {
-              resetCount++;
-              setState(() => activeRatio = null);
-            },
-          ),
+        _buildSplitTestHarness(
+          size: const Size(1000, 800),
+          splitRatio: splitRatio,
+          isDraggingNotifier: isDragging,
+          metricsHolder: metrics,
+          playerKey: playerKey,
+          handleKey: handleKey,
+          onCommitRatio: (_) {},
+          onResetRatio: () {
+            resetCount++;
+          },
         ),
       );
 
-      final customWidth = tester.getRect(find.byKey(playerKey)).width;
-      expect(customWidth, closeTo(450, 1.0));
+      expect(tester.getRect(find.byKey(playerKey)).width, closeTo(450, 1.0));
 
       await tester.tap(find.byKey(handleKey));
       await tester.pump(const Duration(milliseconds: 50));
@@ -326,6 +395,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(resetCount, 1);
+      expect(splitRatio.value, isNull);
       final defaultLayout = computeVideoSplitLayout(
         maxWidth: 1000,
         maxHeight: 800,
@@ -344,18 +414,20 @@ void main() {
     ) async {
       _setTestViewport(tester, const Size(1000, 800));
       const handleKey = ValueKey('handle');
-      final previewRatio = ValueNotifier<double?>(null);
+      final splitRatio = ValueNotifier<double?>(0.60);
+      final isDragging = ValueNotifier<bool>(false);
       final metrics = VideoSplitMetricsHolder();
-      addTearDown(previewRatio.dispose);
+      addTearDown(splitRatio.dispose);
+      addTearDown(isDragging.dispose);
 
       double? committedRatio;
 
       await tester.pumpWidget(
         _buildSplitTestHarness(
           size: const Size(1000, 800),
-          previewRatio: previewRatio,
+          splitRatio: splitRatio,
+          isDraggingNotifier: isDragging,
           metricsHolder: metrics,
-          splitRatio: 0.60,
           controlsVisible: true,
           handleKey: handleKey,
           onCommitRatio: (ratio) => committedRatio = ratio,
@@ -387,7 +459,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(previewRatio.value, isNull);
+      expect(isDragging.value, isFalse);
       expect(committedRatio, isNull);
     });
 
@@ -397,18 +469,20 @@ void main() {
       _setTestViewport(tester, const Size(1000, 800));
       const playerKey = ValueKey('player');
       const bodyKey = ValueKey('body');
-      final previewRatio = ValueNotifier<double?>(null);
+      final splitRatio = ValueNotifier<double?>(0.60);
+      final isDragging = ValueNotifier<bool>(false);
       final metrics = VideoSplitMetricsHolder();
-      addTearDown(previewRatio.dispose);
+      addTearDown(splitRatio.dispose);
+      addTearDown(isDragging.dispose);
 
       double? committedRatio;
 
       await tester.pumpWidget(
         _buildSplitTestHarness(
           size: const Size(1000, 800),
-          previewRatio: previewRatio,
+          splitRatio: splitRatio,
+          isDraggingNotifier: isDragging,
           metricsHolder: metrics,
-          splitRatio: 0.60,
           playerKey: playerKey,
           bodyKey: bodyKey,
           onCommitRatio: (ratio) => committedRatio = ratio,
@@ -420,7 +494,7 @@ void main() {
       await tester.drag(find.byKey(playerKey), const Offset(-100, 0));
       await tester.pumpAndSettle();
 
-      expect(previewRatio.value, isNull);
+      expect(isDragging.value, isFalse);
       expect(committedRatio, isNull);
     });
 
@@ -430,9 +504,11 @@ void main() {
       _setTestViewport(tester, const Size(1000, 800));
       const playerKey = ValueKey('player');
       const handleKey = ValueKey('handle');
-      final previewRatio = ValueNotifier<double?>(null);
+      final splitRatio = ValueNotifier<double?>(0.45);
+      final isDragging = ValueNotifier<bool>(false);
       final metrics = VideoSplitMetricsHolder();
-      addTearDown(previewRatio.dispose);
+      addTearDown(splitRatio.dispose);
+      addTearDown(isDragging.dispose);
 
       var isFullScreen = false;
       late StateSetter outerSetState;
@@ -443,9 +519,9 @@ void main() {
             outerSetState = setState;
             return _buildSplitTestHarness(
               size: const Size(1000, 800),
-              previewRatio: previewRatio,
+              splitRatio: splitRatio,
+              isDraggingNotifier: isDragging,
               metricsHolder: metrics,
-              splitRatio: 0.45,
               isFullScreen: isFullScreen,
               playerKey: playerKey,
               handleKey: handleKey,

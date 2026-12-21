@@ -175,7 +175,7 @@ class VideoDetailController extends GetxController
   Box setting = GStorage.setting;
 
   late final bool enableVideoSplitRatio = Pref.enableVideoSplitRatio;
-  late final RxnDouble videoSplitRatio = RxnDouble(
+  late final ValueNotifier<double?> videoSplitRatio = ValueNotifier<double?>(
     Pref.videoSplitRatio == null
         ? null
         : clampDouble(
@@ -1309,6 +1309,7 @@ class VideoDetailController extends GetxController
     vttSubtitles.clear();
     _toolbarAnimCtr?.dispose();
     _toolbarAnimCtr = null;
+    videoSplitRatio.dispose();
     onShowSettingSheet = null;
     super.onClose();
   }

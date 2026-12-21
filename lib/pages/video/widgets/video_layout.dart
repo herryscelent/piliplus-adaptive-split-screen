@@ -22,15 +22,16 @@ import 'dart:math' as math;
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/slotted_helper.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_constraints.dart';
-import 'package:flutter/foundation.dart' show clampDouble;
+import 'package:flutter/foundation.dart' show ValueListenable, clampDouble;
 import 'package:flutter/rendering.dart'
-    show BoxHitTestResult, RenderObjectVisitor;
+    show BoxHitTestResult, PipelineOwner, RenderObjectVisitor;
 import 'package:flutter/widgets.dart';
 
-const double kMinVideoSplitRatio = 0.40;
-const double kMaxVideoSplitRatio = 0.75;
-const double kVideoSplitHandleSize = 36.0;
-const double kVideoSplitHandleLeftInset = 12.0;
+const double kMinVideoSplitRatio = 0.30;
+const double kMaxVideoSplitRatio = 0.85;
+const double kMinVideoSplitLeftWidth = 240.0;
+const double kMinVideoSplitRightWidth = 200.0;
+const double kVideoSplitHandleSize = 44.0;
 
 class VideoSplitLayoutResult {
   const VideoSplitLayoutResult({
@@ -99,10 +100,25 @@ VideoSplitLayoutResult computeVideoSplitLayout({
   final maxAvailableHeight = math.max(0.0, maxHeight - appBarHeight);
   final maxWidthForHeight =
       maxAvailableHeight * Style.aspectRatio16x9 + padding.left;
+  final double minRatio = maxWidth > 0
+      ? clampDouble(
+          math.max(maxWidth * kMinVideoSplitRatio, kMinVideoSplitLeftWidth) /
+              maxWidth,
+          kMinVideoSplitRatio,
+          kMaxVideoSplitRatio,
+        )
+      : kMinVideoSplitRatio;
+  final double maxWidthLimit = math.min(
+    maxWidth * kMaxVideoSplitRatio,
+    math.min(
+      maxWidth - kMinVideoSplitRightWidth,
+      maxWidthForHeight,
+    ),
+  );
   final double maxRatio = maxWidth > 0
       ? clampDouble(
-          maxWidthForHeight / maxWidth,
-          kMinVideoSplitRatio,
+          maxWidthLimit / maxWidth,
+          minRatio,
           kMaxVideoSplitRatio,
         )
       : kMaxVideoSplitRatio;
@@ -121,7 +137,7 @@ VideoSplitLayoutResult computeVideoSplitLayout({
   } else {
     final effectiveRatio = clampDouble(
       splitRatio,
-      kMinVideoSplitRatio,
+      minRatio,
       maxRatio,
     );
     playerWidth = maxWidth * effectiveRatio;
@@ -138,7 +154,7 @@ VideoSplitLayoutResult computeVideoSplitLayout({
     playerHeight: playerHeight,
     rightWidth: rightWidth,
     appBarHeight: appBarHeight,
-    minRatio: kMinVideoSplitRatio,
+    minRatio: minRatio,
     maxRatio: maxRatio,
   );
 }
@@ -158,6 +174,7 @@ class VideoLayout
     this.handle,
     this.overlay,
     this.splitRatio,
+    this.splitRatioListenable,
     this.metricsHolder,
 
     required this.padding,
@@ -175,6 +192,7 @@ class VideoLayout
   final Widget? handle;
   final Widget? overlay;
   final double? splitRatio;
+  final ValueListenable<double?>? splitRatioListenable;
   final VideoSplitMetricsHolder? metricsHolder;
 
   final EdgeInsets padding;
@@ -204,6 +222,7 @@ class VideoLayout
       isPortrait: isPortrait,
       isFullScreen: isFullScreen,
       splitRatio: splitRatio,
+      splitRatioListenable: splitRatioListenable,
       metricsHolder: metricsHolder,
     );
   }
@@ -220,6 +239,7 @@ class VideoLayout
       ..isPortrait = isPortrait
       ..isFullScreen = isFullScreen
       ..splitRatio = splitRatio
+      ..splitRatioListenable = splitRatioListenable
       ..metricsHolder = metricsHolder;
   }
 }
@@ -240,6 +260,7 @@ class _RenderVideoLayout extends RenderBox
     required this._isPortrait,
     required this._isFullScreen,
     this._splitRatio,
+    this._splitRatioListenable,
     this._metricsHolder,
   });
 
@@ -289,6 +310,31 @@ class _RenderVideoLayout extends RenderBox
     markNeedsLayout();
   }
 
+  ValueListenable<double?>? _splitRatioListenable;
+  set splitRatioListenable(ValueListenable<double?>? value) {
+    if (identical(_splitRatioListenable, value)) return;
+    if (attached) {
+      _splitRatioListenable?.removeListener(markNeedsLayout);
+    }
+    _splitRatioListenable = value;
+    if (attached) {
+      _splitRatioListenable?.addListener(markNeedsLayout);
+    }
+    markNeedsLayout();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _splitRatioListenable?.addListener(markNeedsLayout);
+  }
+
+  @override
+  void detach() {
+    _splitRatioListenable?.removeListener(markNeedsLayout);
+    super.detach();
+  }
+
   VideoSplitMetricsHolder? _metricsHolder;
   set metricsHolder(VideoSplitMetricsHolder? value) {
     if (identical(_metricsHolder, value)) return;
@@ -323,13 +369,16 @@ class _RenderVideoLayout extends RenderBox
       setOffset(appBar, .zero);
     }
 
+    final effectiveSplitRatio = _splitRatioListenable != null
+        ? _splitRatioListenable!.value
+        : _splitRatio;
     final layout = computeVideoSplitLayout(
       maxWidth: maxWidth,
       maxHeight: maxHeight,
       padding: padding,
       appBarHeight: appBarSize.height,
       isFullScreen: isFullScreen,
-      splitRatio: _splitRatio,
+      splitRatio: effectiveSplitRatio,
     );
     _metricsHolder?.update(
       maxWidth: maxWidth,
@@ -382,12 +431,12 @@ class _RenderVideoLayout extends RenderBox
           ),
         );
         final handleX = clampDouble(
-          playerWidth - kVideoSplitHandleLeftInset,
+          playerWidth - kVideoSplitHandleSize / 2,
           0.0,
           math.max(0.0, maxWidth - kVideoSplitHandleSize),
         );
         final handleY = clampDouble(
-          appBarSize.height + playerHeight,
+          appBarSize.height + playerHeight / 2 - kVideoSplitHandleSize / 2,
           0.0,
           math.max(0.0, maxHeight - kVideoSplitHandleSize),
         );

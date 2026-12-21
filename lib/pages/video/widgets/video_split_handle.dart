@@ -1,27 +1,37 @@
 import 'dart:math' as math;
 
 import 'package:PiliPlus/pages/video/widgets/video_layout.dart';
-import 'package:flutter/foundation.dart' show clampDouble;
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/foundation.dart' show ValueListenable, clampDouble;
+import 'package:flutter/gestures.dart'
+    show
+        DeviceGestureSettings,
+        DoubleTapGestureRecognizer,
+        DragStartBehavior,
+        PanGestureRecognizer;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
-const double _kHandleDotDiameter = 9.0;
-const double _kHandleDotCenterY = 9.0;
+const double _kHandlePillWidth = 8.0;
+const double _kHandlePillHeight = 28.0;
+const double _kHandleGripWidth = 2.0;
+const double _kHandleGripHeight = 12.0;
+const double _kHandleTouchSlop = 4.0;
 
 class VideoSplitHandle extends StatefulWidget {
   const VideoSplitHandle({
     super.key,
     required this.controlsVisible,
     required this.metricsHolder,
-    required this.previewRatio,
+    required this.splitRatio,
+    required this.isDraggingNotifier,
     required this.onCommitRatio,
     required this.onResetRatio,
   });
 
   final bool controlsVisible;
   final VideoSplitMetricsHolder metricsHolder;
-  final ValueNotifier<double?> previewRatio;
+  final ValueNotifier<double?> splitRatio;
+  final ValueNotifier<bool> isDraggingNotifier;
   final ValueChanged<double> onCommitRatio;
   final VoidCallback onResetRatio;
 
@@ -53,7 +63,8 @@ class _VideoSplitHandleState extends State<VideoSplitHandle> {
     _dragStartGlobalX = details.globalPosition.dx;
     _dragStartPlayerWidth = metrics.playerWidth;
     _hitBoundary = false;
-    widget.previewRatio.value = clampDouble(
+    widget.isDraggingNotifier.value = true;
+    widget.splitRatio.value = clampDouble(
       metrics.playerWidth / metrics.maxWidth,
       metrics.minRatio,
       metrics.maxRatio,
@@ -79,12 +90,12 @@ class _VideoSplitHandleState extends State<VideoSplitHandle> {
       _hitBoundary = false;
     }
 
-    widget.previewRatio.value = clamped;
+    widget.splitRatio.value = clamped;
   }
 
   void _onPanEnd(DragEndDetails details) {
-    final committed = widget.previewRatio.value;
-    widget.previewRatio.value = null;
+    final committed = widget.splitRatio.value;
+    widget.isDraggingNotifier.value = false;
     setState(() {
       _isDragging = false;
       _isPressed = false;
@@ -96,7 +107,9 @@ class _VideoSplitHandleState extends State<VideoSplitHandle> {
   }
 
   void _onPanCancel() {
-    widget.previewRatio.value = null;
+    if (_isDragging) {
+      widget.isDraggingNotifier.value = false;
+    }
     if (mounted) {
       setState(() {
         _isDragging = false;
@@ -107,7 +120,8 @@ class _VideoSplitHandleState extends State<VideoSplitHandle> {
   }
 
   void _onDoubleTap() {
-    widget.previewRatio.value = null;
+    widget.isDraggingNotifier.value = false;
+    widget.splitRatio.value = null;
     setState(() {
       _isDragging = false;
       _isPressed = false;
@@ -131,32 +145,45 @@ class _VideoSplitHandleState extends State<VideoSplitHandle> {
     final isHidden = widget.controlsVisible && !_isDragging;
     final active = _isPressed || _isDragging;
 
-    final dot = AnimatedScale(
-      scale: active ? 1.25 : 1.0,
-      duration: const Duration(milliseconds: 120),
+    final pill = AnimatedScale(
+      scale: active ? 1.18 : 1.0,
+      duration: const Duration(milliseconds: 110),
       curve: Curves.easeOut,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        width: _kHandleDotDiameter,
-        height: _kHandleDotDiameter,
+        duration: const Duration(milliseconds: 110),
+        width: _kHandlePillWidth,
+        height: _kHandlePillHeight,
+        alignment: Alignment.center,
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
+          borderRadius: const BorderRadius.all(Radius.circular(4.0)),
           color: active
               ? colorScheme.primary.withValues(alpha: 0.95)
-              : colorScheme.outline.withValues(alpha: 0.45),
+              : colorScheme.surfaceContainerHighest.withValues(alpha: 0.82),
           border: Border.all(
-            color: colorScheme.surface.withValues(alpha: 0.7),
-            width: 1.0,
+            color: active
+                ? colorScheme.primary
+                : colorScheme.outline.withValues(alpha: 0.35),
+            width: 0.8,
           ),
           boxShadow: active
               ? [
                   BoxShadow(
                     color: colorScheme.primary.withValues(alpha: 0.28),
                     blurRadius: 6.0,
-                    spreadRadius: 2.0,
+                    spreadRadius: 1.5,
                   ),
                 ]
               : null,
+        ),
+        child: Container(
+          width: _kHandleGripWidth,
+          height: _kHandleGripHeight,
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.all(Radius.circular(1.0)),
+            color: active
+                ? colorScheme.onPrimary
+                : colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+          ),
         ),
       ),
     );
@@ -165,33 +192,43 @@ class _VideoSplitHandleState extends State<VideoSplitHandle> {
       ignoring: isHidden,
       child: AnimatedOpacity(
         opacity: isHidden ? 0.0 : 1.0,
-        duration: const Duration(milliseconds: 150),
+        duration: const Duration(milliseconds: 140),
         child: Semantics(
           label: '调整横屏分栏比例手柄，双击恢复默认',
           child: MouseRegion(
             cursor: SystemMouseCursors.resizeLeftRight,
-            child: GestureDetector(
+            child: RawGestureDetector(
               behavior: HitTestBehavior.opaque,
-              dragStartBehavior: DragStartBehavior.down,
-              onPanDown: _onPanDown,
-              onPanStart: _onPanStart,
-              onPanUpdate: _onPanUpdate,
-              onPanEnd: _onPanEnd,
-              onPanCancel: _onPanCancel,
-              onDoubleTap: _onDoubleTap,
+              gestures: <Type, GestureRecognizerFactory>{
+                PanGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<PanGestureRecognizer>(
+                      PanGestureRecognizer.new,
+                      (instance) {
+                        instance
+                          ..gestureSettings = const DeviceGestureSettings(
+                            touchSlop: _kHandleTouchSlop,
+                          )
+                          ..dragStartBehavior = DragStartBehavior.down
+                          ..onDown = _onPanDown
+                          ..onStart = _onPanStart
+                          ..onUpdate = _onPanUpdate
+                          ..onEnd = _onPanEnd
+                          ..onCancel = _onPanCancel;
+                      },
+                    ),
+                DoubleTapGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                      DoubleTapGestureRecognizer
+                    >(
+                      DoubleTapGestureRecognizer.new,
+                      (instance) {
+                        instance.onDoubleTap = _onDoubleTap;
+                      },
+                    ),
+              },
               child: SizedBox.square(
                 dimension: kVideoSplitHandleSize,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned(
-                      left:
-                          kVideoSplitHandleLeftInset - _kHandleDotDiameter / 2,
-                      top: _kHandleDotCenterY - _kHandleDotDiameter / 2,
-                      child: dot,
-                    ),
-                  ],
-                ),
+                child: Center(child: pill),
               ),
             ),
           ),
@@ -204,12 +241,14 @@ class _VideoSplitHandleState extends State<VideoSplitHandle> {
 class VideoSplitPreviewOverlay extends StatelessWidget {
   const VideoSplitPreviewOverlay({
     super.key,
-    required this.previewRatio,
+    required this.isDragging,
+    required this.splitRatio,
     required this.metricsHolder,
     required this.colorScheme,
   });
 
-  final ValueNotifier<double?> previewRatio;
+  final ValueListenable<bool> isDragging;
+  final ValueListenable<double?> splitRatio;
   final VideoSplitMetricsHolder metricsHolder;
   final ColorScheme colorScheme;
 
@@ -218,7 +257,8 @@ class VideoSplitPreviewOverlay extends StatelessWidget {
     return IgnorePointer(
       child: CustomPaint(
         painter: _VideoSplitPreviewPainter(
-          previewRatio: previewRatio,
+          isDragging: isDragging,
+          splitRatio: splitRatio,
           metricsHolder: metricsHolder,
           colorScheme: colorScheme,
         ),
@@ -229,18 +269,21 @@ class VideoSplitPreviewOverlay extends StatelessWidget {
 
 class _VideoSplitPreviewPainter extends CustomPainter {
   _VideoSplitPreviewPainter({
-    required this.previewRatio,
+    required this.isDragging,
+    required this.splitRatio,
     required this.metricsHolder,
     required this.colorScheme,
-  }) : super(repaint: previewRatio);
+  }) : super(repaint: Listenable.merge([isDragging, splitRatio]));
 
-  final ValueNotifier<double?> previewRatio;
+  final ValueListenable<bool> isDragging;
+  final ValueListenable<double?> splitRatio;
   final VideoSplitMetricsHolder metricsHolder;
   final ColorScheme colorScheme;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final ratio = previewRatio.value;
+    if (!isDragging.value) return;
+    final ratio = splitRatio.value;
     if (ratio == null || size.width <= 0 || size.height <= 0) return;
 
     final padding = metricsHolder.padding;
@@ -255,55 +298,20 @@ class _VideoSplitPreviewPainter extends CustomPainter {
     );
 
     final primary = colorScheme.primary;
-    final videoRect = Rect.fromLTWH(
+    final rawVideoRect = Rect.fromLTWH(
       padding.left,
       appBarHeight,
       math.max(0.0, target.playerWidth - padding.left),
       target.playerHeight,
     );
+    if (rawVideoRect.width <= 2.0 || rawVideoRect.height <= 2.0) return;
 
-    final fillPaint = Paint()
-      ..color = primary.withValues(alpha: 0.08)
-      ..style = PaintingStyle.fill;
-    canvas.drawRect(videoRect, fillPaint);
-
+    final videoRect = rawVideoRect.deflate(1.0);
     final borderPaint = Paint()
-      ..color = primary.withValues(alpha: 0.85)
+      ..color = primary.withValues(alpha: 0.78)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0;
     canvas.drawRect(videoRect, borderPaint);
-
-    final dividerPaint = Paint()
-      ..color = primary.withValues(alpha: 0.75)
-      ..strokeWidth = 2.0;
-    canvas.drawLine(
-      Offset(target.playerWidth, appBarHeight),
-      Offset(target.playerWidth, size.height),
-      dividerPaint,
-    );
-
-    final indicatorCenter = Offset(
-      target.playerWidth,
-      clampDouble(
-        appBarHeight + target.playerHeight + _kHandleDotCenterY,
-        0.0,
-        size.height,
-      ),
-    );
-    canvas
-      ..drawCircle(
-        indicatorCenter,
-        _kHandleDotDiameter * 0.65,
-        Paint()..color = primary,
-      )
-      ..drawCircle(
-        indicatorCenter,
-        _kHandleDotDiameter * 0.65,
-        Paint()
-          ..color = colorScheme.surface.withValues(alpha: 0.85)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
-      );
 
     final textPainter = TextPainter(
       text: TextSpan(
@@ -322,12 +330,12 @@ class _VideoSplitPreviewPainter extends CustomPainter {
     final badgeWidth = textPainter.width + padH * 2;
     final badgeHeight = textPainter.height + padV * 2;
     final badgeLeft = clampDouble(
-      target.playerWidth - badgeWidth / 2,
+      videoRect.right - badgeWidth - 8.0,
       8.0,
       math.max(8.0, size.width - badgeWidth - 8.0),
     );
     final badgeTop = clampDouble(
-      appBarHeight + target.playerHeight + 24.0,
+      videoRect.bottom - badgeHeight - 8.0,
       appBarHeight + 8.0,
       math.max(appBarHeight + 8.0, size.height - badgeHeight - 8.0),
     );
@@ -337,14 +345,15 @@ class _VideoSplitPreviewPainter extends CustomPainter {
     );
     canvas.drawRRect(
       badgeRect,
-      Paint()..color = primary.withValues(alpha: 0.92),
+      Paint()..color = primary.withValues(alpha: 0.9),
     );
     textPainter.paint(canvas, Offset(badgeLeft + padH, badgeTop + padV));
   }
 
   @override
   bool shouldRepaint(covariant _VideoSplitPreviewPainter oldDelegate) {
-    return oldDelegate.previewRatio != previewRatio ||
+    return oldDelegate.isDragging != isDragging ||
+        oldDelegate.splitRatio != splitRatio ||
         oldDelegate.metricsHolder != metricsHolder ||
         oldDelegate.colorScheme != colorScheme;
   }
