@@ -55,6 +55,7 @@ import 'package:PiliPlus/pages/video/widgets/video_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_builder.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_constraints.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_v.dart';
+import 'package:PiliPlus/pages/video/widgets/video_split_handle.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
@@ -152,6 +153,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   final videoReplyPanelKey = GlobalKey(debugLabel: 'videoReplyPanelKey');
   final videoRelatedKey = GlobalKey(debugLabel: 'videoRelatedKey');
   final videoIntroKey = GlobalKey(debugLabel: 'videoIntroKey');
+  final _isDraggingSplit = ValueNotifier<bool>(false);
+  final _splitMetrics = VideoSplitMetricsHolder();
 
   @override
   void initState() {
@@ -335,6 +338,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   @override
   void dispose() {
     _clearOverlay();
+    _isDraggingSplit.dispose();
 
     plPlayerController
       ?..removeStatusLister(playerListener)
@@ -1198,6 +1202,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final isPipMode = Platform.isAndroid && AndroidHelper.isPipMode;
 
     if (isPortrait) {
+      _isDraggingSplit.value = false;
       return Obx(() => _layoutV(isPipMode));
     }
 
@@ -1207,9 +1212,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     final showIntro =
         videoDetailController.isUgc && videoDetailController.showRelatedVideo;
+    final enableSplit = videoDetailController.enableVideoSplitRatio;
 
-    return Obx(
-      () => VideoLayout(
+    return Obx(() {
+      final fullScreen = isFullScreen || isPipMode;
+      if (fullScreen && _isDraggingSplit.value) {
+        _isDraggingSplit.value = false;
+      }
+      return VideoLayout(
         layoutType: layoutType,
         appBar: removeAppBar(isFullScreen) ? null : appBar,
         player: videoPlayer(),
@@ -1244,13 +1254,43 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
             ),
           ),
         ),
+        handle: enableSplit
+            ? Obx(
+                () => VideoSplitHandle(
+                  controlsVisible: videoDetailController
+                      .plPlayerController
+                      .showControls
+                      .value,
+                  metricsHolder: _splitMetrics,
+                  splitRatio: videoDetailController.videoSplitRatio,
+                  isDraggingNotifier: _isDraggingSplit,
+                  onCommitRatio: videoDetailController.updateVideoSplitRatio,
+                  onResetRatio: () {
+                    videoDetailController.resetVideoSplitRatio();
+                    SmartDialog.showToast('已恢复默认分栏比例');
+                  },
+                ),
+              )
+            : null,
+        overlay: enableSplit
+            ? VideoSplitPreviewOverlay(
+                isDragging: _isDraggingSplit,
+                splitRatio: videoDetailController.videoSplitRatio,
+                metricsHolder: _splitMetrics,
+                colorScheme: colorScheme,
+              )
+            : null,
+        splitRatioListenable: enableSplit
+            ? videoDetailController.videoSplitRatio
+            : null,
+        metricsHolder: enableSplit ? _splitMetrics : null,
         padding: padding,
         isPortrait: isPortrait,
-        isFullScreen: isFullScreen || isPipMode,
+        isFullScreen: fullScreen,
         isVertical: videoDetailController.isVertical.value,
         intro: videoIntro(needRelated: false, needCtr: false),
-      ),
-    );
+      );
+    });
   }
 
   @override
@@ -1350,13 +1390,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                 child: Text(
                   '评论${count == -1 ? '' : ' ${NumUtils.numFormat(count)}'}',
                   softWrap: false,
-                  overflow: .visible,
+                  overflow: .ellipsis,
                 ),
               );
             });
           } else {
             return Tab(
-              child: Text(text, softWrap: false, overflow: .visible),
+              child: Text(text, softWrap: false, overflow: .ellipsis),
             );
           }
         }).toList(),
@@ -1373,68 +1413,91 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       ),
       child: SizedBox(
         height: 45,
-        child: Row(
-          children: [
-            if (tabs.isEmpty)
-              const Spacer()
-            else
-              Expanded(
-                child: Align(
-                  alignment: .centerLeft,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: 96.0 * tabs.length),
-                    child: tabBar(),
-                  ),
-                ),
-              ),
-            SizedBox(
-              height: 32,
-              child: TextButton(
-                style: const ButtonStyle(
-                  padding: WidgetStatePropertyAll(.zero),
-                ),
-                onPressed: videoDetailController.showShootDanmakuSheet,
-                child: Text(
-                  '发弹幕',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            SizedBox.square(
-              dimension: 38,
-              child: Obx(
-                () {
-                  final ctr = videoDetailController.plPlayerController;
-                  final enableShowDanmaku = ctr.enableShowDanmaku.value;
-                  return IconButton(
-                    onPressed: () {
-                      final newVal = !enableShowDanmaku;
-                      ctr.enableShowDanmaku.value = newVal;
-                      if (!ctr.tempPlayerConf) {
-                        GStorage.setting.put(
-                          SettingBoxKey.enableShowDanmaku,
-                          newVal,
-                        );
-                      }
-                    },
-                    icon: Icon(
-                      size: 22,
-                      enableShowDanmaku
-                          ? CustomIcons.dm_on
-                          : CustomIcons.dm_off,
-                      color: enableShowDanmaku
-                          ? colorScheme.secondary
-                          : colorScheme.outline,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isCompact = constraints.maxWidth < 260;
+            return Row(
+              children: [
+                if (tabs.isEmpty)
+                  const Spacer()
+                else
+                  Expanded(
+                    child: Align(
+                      alignment: .centerLeft,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: 96.0 * tabs.length,
+                        ),
+                        child: tabBar(),
+                      ),
                     ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(width: 14),
-          ],
+                  ),
+                if (isCompact)
+                  SizedBox.square(
+                    dimension: 34,
+                    child: IconButton(
+                      tooltip: '发弹幕',
+                      padding: .zero,
+                      onPressed: videoDetailController.showShootDanmakuSheet,
+                      icon: Icon(
+                        Icons.edit_outlined,
+                        size: 18,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 32,
+                    child: TextButton(
+                      style: const ButtonStyle(
+                        padding: WidgetStatePropertyAll(.zero),
+                      ),
+                      onPressed: videoDetailController.showShootDanmakuSheet,
+                      child: Text(
+                        '发弹幕',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                SizedBox.square(
+                  dimension: isCompact ? 34 : 38,
+                  child: Obx(
+                    () {
+                      final ctr = videoDetailController.plPlayerController;
+                      final enableShowDanmaku = ctr.enableShowDanmaku.value;
+                      return IconButton(
+                        padding: .zero,
+                        onPressed: () {
+                          final newVal = !enableShowDanmaku;
+                          ctr.enableShowDanmaku.value = newVal;
+                          if (!ctr.tempPlayerConf) {
+                            GStorage.setting.put(
+                              SettingBoxKey.enableShowDanmaku,
+                              newVal,
+                            );
+                          }
+                        },
+                        icon: Icon(
+                          size: 22,
+                          enableShowDanmaku
+                              ? CustomIcons.dm_on
+                              : CustomIcons.dm_off,
+                          color: enableShowDanmaku
+                              ? colorScheme.secondary
+                              : colorScheme.outline,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                SizedBox(width: isCompact ? 6 : 14),
+              ],
+            );
+          },
         ),
       ),
     );
