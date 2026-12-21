@@ -436,7 +436,9 @@ class _RenderVideoLayout extends RenderBox
           math.max(0.0, maxWidth - kVideoSplitHandleSize),
         );
         final handleY = clampDouble(
-          appBarSize.height + playerHeight / 2 - kVideoSplitHandleSize / 2,
+          appBarSize.height +
+              (maxHeight - appBarSize.height) / 2 -
+              kVideoSplitHandleSize / 2,
           0.0,
           math.max(0.0, maxHeight - kVideoSplitHandleSize),
         );

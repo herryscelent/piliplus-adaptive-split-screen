@@ -291,11 +291,12 @@ void main() {
       );
 
       final initialPlayerRect = tester.getRect(find.byKey(playerKey));
+      final initialBodyRect = tester.getRect(find.byKey(bodyKey));
       final handleRect = tester.getRect(find.byKey(handleKey));
       expect(handleRect.width, kVideoSplitHandleSize);
       expect(handleRect.height, kVideoSplitHandleSize);
       expect(handleRect.center.dx, closeTo(initialPlayerRect.right, 1e-6));
-      expect(handleRect.center.dy, closeTo(initialPlayerRect.center.dy, 1e-6));
+      expect(handleRect.center.dy, closeTo(initialBodyRect.center.dy, 1e-6));
 
       // Drag left by 100dp -> 0.60 -> 0.50 immediately while dragging.
       final gesture = await tester.startGesture(handleRect.center);
@@ -307,6 +308,10 @@ void main() {
       expect(commitCount, 0);
       expect(tester.getRect(find.byKey(playerKey)).width, closeTo(500, 1.0));
       expect(tester.getRect(find.byKey(bodyKey)).width, closeTo(500, 1.0));
+      expect(
+        tester.getRect(find.byKey(handleKey)).center.dy,
+        closeTo(initialBodyRect.center.dy, 1e-6),
+      );
 
       // Release persists once and clears dragging flag.
       await gesture.up();
