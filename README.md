@@ -5,6 +5,47 @@
 
 
 <div align="center">
+    <h1>PiliPlus Adaptive Split Screen</h1>
+    <p>基于 <a href="https://github.com/bggRGjQaUbCoE/PiliPlus">bggRGjQaUbCoE/PiliPlus</a>（基线 <code>72422c23d</code>）的个人定制分支，新增<strong>平板 / 宽屏横屏播放页拖拽动态分栏比例调节</strong>功能。</p>
+    <p>
+        <a href="https://github.com/herryscelent/piliplus-adaptive-split-screen/releases/tag/v2.2.1-split-v3">下载 Android 真机包 (v2.2.1-split-v3)</a> ·
+        <a href="https://github.com/herryscelent/piliplus-adaptive-split-screen/releases">全部 Releases</a> ·
+        <a href="https://github.com/bggRGjQaUbCoE/PiliPlus/compare/main...herryscelent:piliplus-adaptive-split-screen:pr/landscape-split-ratio">单提交代码 Diff</a>
+    </p>
+</div>
+
+## 本分支新增：横屏播放页拖拽动态调整分栏比例
+
+### 下载与安装
+
+前往 [Releases](https://github.com/herryscelent/piliplus-adaptive-split-screen/releases/tag/v2.2.1-split-v3) 下载对应架构的 APK（绝大多数现代安卓平板和手机选择 `arm64-v8a`，旧 32 位设备选择 `armeabi-v7a`，模拟器/x86 设备选择 `x86_64`）。
+
+### 开启方式与交互说明
+
+- **开启入口**：`设置` → `播放设置` → `允许拖动调整横屏分栏比例`（**默认关闭**，关闭或未拖动时完全沿用原版布局；不影响手机竖屏、全屏播放与小窗 PiP）。
+- **拖拽手柄**：开启后在评论区左侧垂直中央显示极简胶囊手柄（`8×28 dp` 视觉 + `44×44 dp` 触控热区），拖拽时手柄纵坐标稳定居中不随视频高度跳动，实时跟手无重绘卡顿；拖拽期间仅在播放器边缘显示简洁 `2dp` 边框与百分比徽标。
+- **快捷重置与防误触**：**双击手柄**一键恢复默认比例；播放器控制栏唤出时手柄自动隐藏并禁用，避免与全屏按钮误触。
+- **安全边界与持久化**：左侧视频区占比支持 `[30%, 85%]`（同时受左侧最小 `240dp`、右侧最小 `200dp` 及可用高度严格 16:9 约束），松手后自动通过 Hive 持久化保存。
+- **窄宽防溢出与自适应**：左侧缩窄时 UGC / PGC 操作栏自动启用横向滚动并省略文案；右侧 `< 260dp` 时顶部「发弹幕」切换为紧凑图标；右侧拉宽时相关视频列表自动重排为双列。
+
+### 真机实测效果
+
+| 极限大视频模式（右侧紧凑 TabBar 无溢出） | 较大视频比例（手柄居中于评论区左侧） |
+| :---: | :---: |
+| <img src="assets/screenshots/split_1_wide_video.jpg" width="100%" alt="极限大视频模式" /> | <img src="assets/screenshots/split_2_large_video.jpg" width="100%" alt="较大视频比例" /> |
+| **均衡分栏比例（兼顾画面与侧栏阅读）** | **宽右侧模式（左侧操作栏无溢出，右侧自动双列）** |
+| <img src="assets/screenshots/split_3_balanced.jpg" width="100%" alt="均衡分栏比例" /> | <img src="assets/screenshots/split_4_wide_right.jpg" width="100%" alt="宽右侧模式" /> |
+
+### 实现与分支说明
+
+- **零重绘实时缩放**：`video_layout.dart` 抽出纯函数 `computeVideoSplitLayout`，由 `_RenderVideoLayout` 直接监听 `ValueListenable<double?>` 触发 `markNeedsLayout()`，拖拽过程中不重建 Widget 树，松手后仅写一次本地存储。
+- **手势隔离**：`video_split_handle.dart` 仅在手柄区域通过 `RawGestureDetector`（`PanGestureRecognizer` + `DoubleTapGestureRecognizer`）接管手势，避免与评论区/Tab 滑动或播放器边缘手势冲突。
+- **质量验证**：新增 `test/pages/video/video_split_layout_test.dart`（**17/17** 项单测/组件测试通过），应用官方补丁后 `flutter analyze` **0 警告**、`dart format` **0 变更**。
+- **干净 PR 分支**：独立单提交分支 [`pr/landscape-split-ratio`](https://github.com/bggRGjQaUbCoE/PiliPlus/compare/main...herryscelent:piliplus-adaptive-split-screen:pr/landscape-split-ratio) 保留了纯净代码改动（未混入本分支文档与截图），以便上游解除协作者限制后随时提交 PR。
+
+---
+
+<div align="center">
     <h1>PiliPlus</h1>
 <div align="center">
 
