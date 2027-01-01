@@ -1,5 +1,31 @@
 <div align="center">
     <img width="200" height="200" src="assets/images/logo/logo.png" alt="PiliPlus logo">
+    <h1>PiliPlus Adaptive Split Screen</h1>
+    <p>A custom fork of <a href="https://github.com/bggRGjQaUbCoE/PiliPlus">bggRGjQaUbCoE/PiliPlus</a> (base commit <code>b73039838</code>, <code>2.2.2-pre3+</code>) adding <strong>interactive draggable split-pane resizing</strong> for tablet / wide-screen landscape video pages.</p>
+    <p>
+        <a href="https://github.com/herryscelent/piliplus-adaptive-split-screen/releases/tag/v2.2.2-pre3-split">Download Android Build (v2.2.2-pre3-split)</a> ·
+        <a href="https://github.com/herryscelent/piliplus-adaptive-split-screen/releases">All Releases</a> ·
+        <a href="https://github.com/bggRGjQaUbCoE/PiliPlus/compare/main...herryscelent:piliplus-adaptive-split-screen:pr/landscape-split-ratio">Clean PR Branch Diff</a>
+    </p>
+</div>
+
+## Fork Feature: Draggable Landscape Split-Pane Ratio
+
+- **How to enable**: `Settings` → `Appearance Settings` → `允许拖动调整横屏分栏比例` (right below 「横屏适配」, **off by default**). Applies only to the landscape split layout (`.HLH`) outside desktop PiP, leaving portrait, fullscreen, PiP, other layout modes, and the default width formula untouched.
+- **Ergonomic handle & live resize**: A minimal capsule handle (`8×28 dp` visual / `44×44 dp` touch target) stays vertically centered on the left edge of the comment pane while dragging. `_RenderVideoLayout` listens directly to `ValueListenable<double?>` for zero-rebuild resizing, showing only a clean `2dp` border and percentage badge around the player.
+- **Reset & cross-platform polish**: **Double-tap** the handle to restore the default ratio; auto-hides on mobile when player controls appear while respecting the in-app vibration toggle (`enableFeedback`). On desktop, shows `resizeLeftRight` cursor with hover highlight and stays interactive when hovering controls.
+- **Overflow protection**: Action bars scroll horizontally with ellipsis when narrow; the right-pane TabBar switches to a compact danmaku icon below `260dp`, and related videos reflow into two columns when widened.
+- **Verification**: `19/19` tests passing in `test/pages/video/video_split_layout_test.dart`, `flutter analyze` clean (Flutter `3.50.4` with upstream patches). The single-commit branch [`pr/landscape-split-ratio`](https://github.com/bggRGjQaUbCoE/PiliPlus/compare/main...herryscelent:piliplus-adaptive-split-screen:pr/landscape-split-ratio) is kept free of docs/screenshots for easy upstream PR submission.
+
+| Wide Video (compact TabBar) | Large Video (centered handle) |
+| :---: | :---: |
+| <img src="assets/screenshots/split_1_wide_video.jpg" width="100%" alt="Wide video mode" /> | <img src="assets/screenshots/split_2_large_video.jpg" width="100%" alt="Large video mode" /> |
+| **Balanced Split** | **Wide Right Pane (2-column reflow)** |
+| <img src="assets/screenshots/split_3_balanced.jpg" width="100%" alt="Balanced split mode" /> | <img src="assets/screenshots/split_4_wide_right.jpg" width="100%" alt="Wide right pane mode" /> |
+
+---
+
+<div align="center">
     <h1>PiliPlus</h1>
 </div>
 
